@@ -1,0 +1,59 @@
+version: '3.8'
+
+services:
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: pulseiq
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_pulseiq_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pulseiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./backend
+    ports:
+      - "8000:8000"
+    environment:
+      # Use the 'db' service hostname inside the Docker network
+      - DATABASE_URL=postgresql+asyncpg://postgres:postgres@db:5432/pulseiq
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: on-failure
+
+  frontend:
+    build: ./frontend
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+      
+  # The Live Wikipedia Global Edit Stream
+  generator:
+    build: ./backend
+    command: ["python", "generator/wiki_generator.py"]
+    environment:
+      - API_URL=http://backend:8000/api/events/ingest/batch
+    depends_on:
+      - backend
+
+  # Local AI Model Runner (100% Cost-Free Local Inference)
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_pulseiq_data:/root/.ollama
+    restart: always
+
+volumes:
+  postgres_pulseiq_data:
+  ollama_pulseiq_data:
